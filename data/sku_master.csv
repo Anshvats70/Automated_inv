@@ -1,0 +1,4 @@
+sku_id,category,brand,case_pack,shelf_life_days,moq,perishable_flag
+sku_001,Beverages,BrandA,6,365,12,0
+sku_002,Snacks,BrandB,12,180,24,0
+

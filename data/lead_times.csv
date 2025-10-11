@@ -1,0 +1,4 @@
+supplier_id,sku_id,lead_time_days,lead_time_std
+sup_01,sku_001,7,1.5
+sup_02,sku_002,5,1.0
+

@@ -1,0 +1,40 @@
+# Purchase Order API - cURL Command
+# Generated with actual OAuth2 token
+# Token expires in ~10 hours
+
+curl --location 'https://rzn1-be.stockone.com/api/v1/inbound/purchase_order/' \
+--header 'Authorization: 8YPT0G07WKx5Foa6LotiEjpsKGiM9v' \
+--header 'warehouse: up006_rbl_sul' \
+--header 'Content-Type: application/json' \
+--data '{
+  "supplier_name": "up090_lko_mat",
+  "supplier_reference": "up090_lko_mat",
+  "po_reference": "PO-2025-001",
+  "po_delivery_date": "15/10/2025",
+  "po_type": "normal",
+  "ship_to": "Warehouse Address, City, State",
+  "items": [
+    {
+      "sku": "SKU001",
+      "order_quantity": "100",
+      "measurement_unit": "UNITS",
+      "remarks": "Replenishment order",
+      "aux_data": {
+        "line_reference": "line_1",
+        "manufacturer_name": "",
+        "poitemno": "item_1"
+      }
+    },
+    {
+      "sku": "SKU002",
+      "order_quantity": "50",
+      "measurement_unit": "UNITS",
+      "remarks": "Replenishment order",
+      "aux_data": {
+        "line_reference": "line_2",
+        "manufacturer_name": "",
+        "poitemno": "item_2"
+      }
+    }
+  ]
+}'

@@ -87,6 +87,8 @@ def reorder_metrics(
 
     # Core calculations
     mu_L = float(forecast[:L].sum()) if L > 0 else 0.0
+    # Ensure resid_std is non-negative (can be negative due to numerical issues)
+    resid_std = max(0.0, float(resid_std)) if not np.isnan(resid_std) else 0.0
     sigma_L = resid_std * float(np.sqrt(L)) if L > 0 else 0.0
     z = _z_from_service_level(float(service_level))
     safety_stock = z * sigma_L

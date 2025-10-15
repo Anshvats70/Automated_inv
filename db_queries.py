@@ -9,10 +9,10 @@ from sqlalchemy.engine import Engine, Connection
 DEFAULT_LIMIT = 2_000_000  # safety guard
 
 
-def _as_tuple(values: Optional[Iterable[int | str]]) -> Optional[tuple]:
+def _as_tuple(values: Optional[Iterable[str]]) -> Optional[tuple]:
     if values is None:
         return None
-    v = tuple(values)
+    v = tuple(str(val) for val in values)  # Convert to strings for VARCHAR columns
     return v if len(v) > 0 else None
 
 
@@ -20,8 +20,8 @@ def load_sales(
     conn: Engine | Connection,
     start_date: Optional[str] = None,
     end_date: Optional[str] = None,
-    stores: Optional[Iterable[int]] = None,
-    skus: Optional[Iterable[int]] = None,
+    stores: Optional[Iterable[str]] = None,
+    skus: Optional[Iterable[str]] = None,
     *,
     limit: int = DEFAULT_LIMIT,
 ) -> pd.DataFrame:
@@ -34,15 +34,17 @@ def load_sales(
 
     sql = [
         "SELECT sales_date, store_id, sku_id, qty, price, promo_flag",
-        "FROM fact_sales",
+        "FROM sales",
         "WHERE 1=1",
     ]
     params: dict[str, object] = {}
     if start_date:
-        sql.append("AND sales_date >= %(start_date)s")
+        # Handle VARCHAR sales_date by converting to DATE for comparison
+        sql.append("AND STR_TO_DATE(sales_date, '%Y-%m-%d') >= STR_TO_DATE(%(start_date)s, '%Y-%m-%d')")
         params["start_date"] = start_date
     if end_date:
-        sql.append("AND sales_date <= %(end_date)s")
+        # Handle VARCHAR sales_date by converting to DATE for comparison
+        sql.append("AND STR_TO_DATE(sales_date, '%Y-%m-%d') <= STR_TO_DATE(%(end_date)s, '%Y-%m-%d')")
         params["end_date"] = end_date
     if store_list is not None:
         sql.append("AND store_id IN %(stores)s")
@@ -69,10 +71,10 @@ def load_inventory(
     if as_of_latest:
         query = (
             "SELECT t.as_of_ts, t.store_id, t.sku_id, t.on_hand, t.in_transit\n"
-            "FROM inv_snapshot t\n"
+            "FROM inventory t\n"
             "JOIN (\n"
             "  SELECT store_id, sku_id, MAX(as_of_ts) AS max_ts\n"
-            "  FROM inv_snapshot\n"
+            "  FROM inventory\n"
             "  GROUP BY store_id, sku_id\n"
             ") m ON m.store_id = t.store_id AND m.sku_id = t.sku_id AND m.max_ts = t.as_of_ts\n"
             "LIMIT %(limit)s"
@@ -81,7 +83,7 @@ def load_inventory(
     else:
         query = (
             "SELECT as_of_ts, store_id, sku_id, on_hand, in_transit\n"
-            "FROM inv_snapshot\n"
+            "FROM inventory\n"
             "ORDER BY as_of_ts DESC\n"
             "LIMIT %(limit)s"
         )
@@ -108,7 +110,7 @@ def load_sku_master(
 ) -> pd.DataFrame:
     query = (
         "SELECT sku_id, category, brand, case_pack, shelf_life_days, moq, perishable_flag\n"
-        "FROM dim_sku\n"
+        "FROM sku_master\n"
         "LIMIT %(limit)s"
     )
     return pd.read_sql_query(query, conn, params={"limit": int(limit)})

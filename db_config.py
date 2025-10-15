@@ -19,7 +19,7 @@ def _build_mysql_url() -> str:
     port = _get_env("DB_PORT", "3306")
     db = _get_env("DB_NAME", "sample_planner")
     user = _get_env("DB_USER", "readonly")
-    pw = _get_env("DB_PASS", "")
+    pw = _get_env("DB_PASSWORD", "")
     return f"mysql+pymysql://{user}:{pw}@{host}:{port}/{db}"
 
 

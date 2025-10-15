@@ -33,15 +33,25 @@ def _coerce_numeric(df: pd.DataFrame, cols: List[str], kind: str, name: str) -> 
         if c not in out.columns:
             continue
         if kind == "int":
-            out[c] = pd.to_numeric(out[c], errors="coerce").round().astype("Int64")
-            if out[c].isna().any():
-                bad = out[out[c].isna()].head(5)
+            # Convert to numeric, coercing errors to NaN
+            out[c] = pd.to_numeric(out[c], errors="coerce")
+            
+            # Check for non-numeric values that couldn't be converted
+            non_numeric_mask = pd.isna(out[c]) & (df[c].astype(str).str.strip() != '')
+            if non_numeric_mask.any():
+                bad = out[non_numeric_mask].head(5)
                 raise ValueError(f"{name}: Non-numeric values in integer column '{c}'. Examples:\n{bad}")
-            out[c] = out[c].astype(int)
+            
+            # Round and convert to nullable int type (handles NaN values)
+            out[c] = out[c].round().astype("Int64")
+            
         elif kind == "float":
             out[c] = pd.to_numeric(out[c], errors="coerce")
-            if out[c].isna().any():
-                bad = out[out[c].isna()].head(5)
+            
+            # Check for non-numeric values that couldn't be converted
+            non_numeric_mask = pd.isna(out[c]) & (df[c].astype(str).str.strip() != '')
+            if non_numeric_mask.any():
+                bad = out[non_numeric_mask].head(5)
                 raise ValueError(f"{name}: Non-numeric values in float column '{c}'. Examples:\n{bad}")
     return out
 
@@ -57,7 +67,8 @@ def coerce_types(df: pd.DataFrame, name: str) -> pd.DataFrame:
         if out["sales_date"].isna().any():
             bad = out[out["sales_date"].isna()].head(5)
             raise ValueError(f"sales.csv: Unparseable sales_date. Examples:\n{bad}")
-        out = _coerce_numeric(out, ["store_id", "sku_id", "qty", "promo_flag"], "int", name)
+        # store_id and sku_id are VARCHAR in database, keep as strings
+        out = _coerce_numeric(out, ["qty", "promo_flag"], "int", name)
         out = _coerce_numeric(out, ["price"], "float", name)
 
     elif name == "inventory.csv":
@@ -65,14 +76,17 @@ def coerce_types(df: pd.DataFrame, name: str) -> pd.DataFrame:
         if out["as_of_ts"].isna().any():
             bad = out[out["as_of_ts"].isna()].head(5)
             raise ValueError(f"inventory.csv: Unparseable as_of_ts. Examples:\n{bad}")
-        out = _coerce_numeric(out, ["store_id", "sku_id", "on_hand", "in_transit"], "int", name)
+        # store_id and sku_id are VARCHAR in database, keep as strings
+        out = _coerce_numeric(out, ["on_hand", "in_transit"], "int", name)
 
     elif name == "lead_times.csv":
-        out = _coerce_numeric(out, ["supplier_id", "sku_id", "lead_time_days"], "int", name)
+        # supplier_id and sku_id are VARCHAR in database, keep as strings
+        out = _coerce_numeric(out, ["lead_time_days"], "int", name)
         out = _coerce_numeric(out, ["lead_time_std"], "float", name)
 
     elif name == "sku_master.csv":
-        out = _coerce_numeric(out, ["sku_id", "case_pack", "shelf_life_days", "moq", "perishable_flag"], "int", name)
+        # sku_id is VARCHAR in database, keep as string
+        out = _coerce_numeric(out, ["case_pack", "shelf_life_days", "moq", "perishable_flag"], "int", name)
         # category/brand left as strings
 
     return out
@@ -80,34 +94,40 @@ def coerce_types(df: pd.DataFrame, name: str) -> pd.DataFrame:
 
 def validate_values(df: pd.DataFrame, name: str) -> None:
     if name == "sales.csv":
-        if (df["qty"] < 0).any():
+        # Only validate non-null values
+        if df["qty"].notna().any() and (df["qty"].dropna() < 0).any():
             raise ValueError("sales.csv: qty must be >= 0.")
-        if (df["price"] < 0).any():
+        if df["price"].notna().any() and (df["price"].dropna() < 0).any():
             raise ValueError("sales.csv: price must be >= 0.")
-        bad_flags = ~df["promo_flag"].isin([0, 1])
-        if bad_flags.any():
-            raise ValueError("sales.csv: promo_flag must be 0 or 1.")
+        if df["promo_flag"].notna().any():
+            bad_flags = ~df["promo_flag"].dropna().isin([0, 1])
+            if bad_flags.any():
+                raise ValueError("sales.csv: promo_flag must be 0 or 1.")
 
     elif name == "inventory.csv":
-        if (df["on_hand"] < 0).any():
+        # Only validate non-null values
+        if df["on_hand"].notna().any() and (df["on_hand"].dropna() < 0).any():
             raise ValueError("inventory.csv: on_hand must be >= 0.")
-        if (df["in_transit"] < 0).any():
+        if df["in_transit"].notna().any() and (df["in_transit"].dropna() < 0).any():
             raise ValueError("inventory.csv: in_transit must be >= 0.")
 
     elif name == "lead_times.csv":
-        if (df["lead_time_days"] < 1).any():
+        # Only validate non-null values
+        if df["lead_time_days"].notna().any() and (df["lead_time_days"].dropna() < 1).any():
             raise ValueError("lead_times.csv: lead_time_days must be >= 1.")
-        if (df["lead_time_std"] < 0).any():
+        if df["lead_time_std"].notna().any() and (df["lead_time_std"].dropna() < 0).any():
             raise ValueError("lead_times.csv: lead_time_std must be >= 0.")
 
     elif name == "sku_master.csv":
-        if (df["case_pack"] < 1).any():
+        # Only validate non-null values
+        if df["case_pack"].notna().any() and (df["case_pack"].dropna() < 1).any():
             raise ValueError("sku_master.csv: case_pack must be >= 1.")
-        if (df["moq"] < 0).any():
+        if df["moq"].notna().any() and (df["moq"].dropna() < 0).any():
             raise ValueError("sku_master.csv: moq must be >= 0.")
-        bad_flags = ~df["perishable_flag"].isin([0, 1])
-        if bad_flags.any():
-            raise ValueError("sku_master.csv: perishable_flag must be 0 or 1.")
+        if df["perishable_flag"].notna().any():
+            bad_flags = ~df["perishable_flag"].dropna().isin([0, 1])
+            if bad_flags.any():
+                raise ValueError("sku_master.csv: perishable_flag must be 0 or 1.")
 
 
 def default_config() -> Dict:

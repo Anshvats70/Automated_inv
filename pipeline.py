@@ -26,17 +26,30 @@ from typing import Dict, Iterable, Tuple
 
 import numpy as np
 import pandas as pd
+from dotenv import load_dotenv
 
 from forecast import forecast_ses
 from replenish import reorder_metrics
+from data_loader import load_data
+
+# Load environment variables
+load_dotenv()
 
 
 def parse_args() -> argparse.Namespace:
-    parser = argparse.ArgumentParser(description="Generate replenishment_plan.csv from local CSVs")
-    parser.add_argument("--sales", type=str, default="./data/sales.csv")
-    parser.add_argument("--inventory", type=str, default="./data/inventory.csv")
-    parser.add_argument("--lead-times", dest="lead_times", type=str, default="./data/lead_times.csv")
-    parser.add_argument("--sku-master", dest="sku_master", type=str, default="./data/sku_master.csv")
+    parser = argparse.ArgumentParser(description="Generate replenishment_plan.csv from CSV or database")
+    parser.add_argument("--source", type=str, choices=["csv", "db"], default="csv", 
+                        help="Data source: 'csv' for local files or 'db' for database")
+    parser.add_argument("--sales", type=str, default="./data/sales.csv", help="Path to sales.csv (CSV mode only)")
+    parser.add_argument("--inventory", type=str, default="./data/inventory.csv", help="Path to inventory.csv (CSV mode only)")
+    parser.add_argument("--lead-times", dest="lead_times", type=str, default="./data/lead_times.csv", 
+                        help="Path to lead_times.csv (CSV mode only)")
+    parser.add_argument("--sku-master", dest="sku_master", type=str, default="./data/sku_master.csv", 
+                        help="Path to sku_master.csv (CSV mode only)")
+    parser.add_argument("--start-date", dest="start_date", type=str, default=None, 
+                        help="Start date for sales data (DB mode only, YYYY-MM-DD)")
+    parser.add_argument("--end-date", dest="end_date", type=str, default=None, 
+                        help="End date for sales data (DB mode only, YYYY-MM-DD)")
     parser.add_argument("--out-dir", type=str, default="./out")
     parser.add_argument("--horizon", type=int, default=14)
     parser.add_argument("--alpha", type=float, default=None)
@@ -208,14 +221,34 @@ def build_replenishment_plan(
 
 def main() -> int:
     args = parse_args()
-    sales_path = Path(args.sales)
-    inventory_path = Path(args.inventory)
-    lead_times_path = Path(args.lead_times)
-    sku_master_path = Path(args.sku_master)
     out_dir = Path(args.out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
 
-    sales, inventory, lead_times, sku_master = load_csvs(sales_path, inventory_path, lead_times_path, sku_master_path)
+    # Load data from CSV or database based on source argument
+    print(f"Loading data from: {args.source.upper()}")
+    if args.source == "db":
+        sales, inventory, lead_times, sku_master = load_data(
+            source="db",
+            start_date=args.start_date,
+            end_date=args.end_date,
+        )
+        print(f"Loaded from database: sales={len(sales)}, inventory={len(inventory)}, "
+              f"lead_times={len(lead_times)}, sku_master={len(sku_master)}")
+    else:
+        sales_path = Path(args.sales)
+        inventory_path = Path(args.inventory)
+        lead_times_path = Path(args.lead_times)
+        sku_master_path = Path(args.sku_master)
+        sales, inventory, lead_times, sku_master = load_data(
+            source="csv",
+            csv_sales_path=sales_path,
+            csv_inventory_path=inventory_path,
+            csv_lead_times_path=lead_times_path,
+            csv_sku_master_path=sku_master_path,
+        )
+        print(f"Loaded from CSV: sales={len(sales)}, inventory={len(inventory)}, "
+              f"lead_times={len(lead_times)}, sku_master={len(sku_master)}")
+
     out_df = build_replenishment_plan(
         sales=sales,
         inventory=inventory,

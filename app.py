@@ -18,6 +18,23 @@ load_dotenv()
 
 st.set_page_config(page_title="Store Stockout Planner", layout="wide")
 st.title("Store Stockout Planner")
+def _render_formulas_section() -> None:
+    with st.expander("📐 Formulas used", expanded=False):
+        st.markdown(
+            """
+            - Lead time days: \(L = \lceil\text{lead\_time\_days}\rceil\)
+            - Demand over lead time: \(\mu_L = \sum_{d=1}^{L} \hat{y}_{t+d}\)
+            - Variability over lead time (Normal approx): \(\sigma_L \approx \text{resid\_std} \cdot \sqrt{L}\)
+            - Service level z-score (approx): 0.90→1.2816, 0.95→1.6449, 0.975→1.9599
+            - Safety stock: \(SS = z \cdot \sigma_L\)
+            - Reorder point: \(ROP = \mu_L + SS\)
+            - Available stock: \(stock = on\_hand + in\_transit\)
+            - Raw reorder qty: \(raw\_ROQ = \max(ROP - stock,\, 0)\)
+            - Final ROQ (policy): apply MOQ and round up to `case_pack`
+            - Stockout-in-days: first day where cumulative forecast exceeds current stock (fractional interpolation)
+            """
+        )
+
 
 
 def _default_config() -> dict:
@@ -383,25 +400,37 @@ if st.button("Compute"):
 
         st.success(f"Plan built. Rows: {len(plan_df)} | ROQ>0: {(plan_df['ROQ']>0).sum()}")
 
-        # KPI cards
+        # Risk filter (All/HIGH/MED/SAFE)
+        risk_options = ["All", "HIGH", "MED", "SAFE"]
         try:
-            high_mask = (plan_df["ROQ"] > 0) & (plan_df["stockout_in_days"] <= plan_df["lead_time_days"])
-            med_mask = (plan_df["ROQ"] > 0) & ~high_mask
-            safe_mask = ~(plan_df["ROQ"] > 0)
+            default_risk = str(eff_cfg.get("default_risk_filter", "All"))
+            idx = risk_options.index(default_risk) if default_risk in risk_options else 0
+        except Exception:
+            idx = 0
+        risk_filter = st.radio("Risk filter", risk_options, horizontal=True, index=idx)
+        view_df = plan_df if risk_filter == "All" else plan_df[plan_df["risk"] == risk_filter]
+
+        # KPI cards on filtered view
+        try:
+            high_mask = (view_df["ROQ"] > 0) & (view_df["stockout_in_days"] <= view_df["lead_time_days"])
+            med_mask = (view_df["ROQ"] > 0) & ~high_mask
+            safe_mask = ~(view_df["ROQ"] > 0)
             k1, k2, k3, k4 = st.columns(4)
             k1.metric("🔴 HIGH", int(high_mask.sum()))
             k2.metric("🟠 MED", int(med_mask.sum()))
             k3.metric("🟢 SAFE", int(safe_mask.sum()))
-            k4.metric("📦 Units to order", int(plan_df["ROQ"].sum()))
+            k4.metric("📦 Units to order", int(view_df["ROQ"].sum()))
         except Exception:
             pass
+
+        _render_formulas_section()
 
         # ABC class counts
         if abc_df is not None and not abc_df.empty:
             counts = abc_df["abc_class"].value_counts().reindex(["A","B","C"]).fillna(0).astype(int)
             st.caption(f"ABC classes: A={counts.get('A',0)}  B={counts.get('B',0)}  C={counts.get('C',0)}")
 
-        st.dataframe(plan_df.head(200), use_container_width=True)
+        st.dataframe(view_df.head(200), use_container_width=True)
 
         out_dir = Path("./out"); out_dir.mkdir(parents=True, exist_ok=True)
         out_path = out_dir / "replenishment_plan.csv"
@@ -411,37 +440,7 @@ if st.button("Compute"):
         st.session_state["_last_plan"] = plan_df
         st.session_state["_last_sales"] = sales_df
 
-        # Draft PO export grouped by supplier
-        st.subheader("Export Draft POs")
-        po_src = plan_df[plan_df["ROQ"] > 0].copy()
-        if not po_src.empty:
-            if "supplier_id" not in po_src.columns:
-                po_src["supplier_id"] = "NA"
-            po_group = po_src.groupby(["supplier_id", "store_id", "sku_id"], as_index=False)["ROQ"].sum().rename(columns={"ROQ": "qty"})
-            lead_map = plan_df.drop_duplicates(subset=["store_id", "sku_id"]) [["store_id", "sku_id", "lead_time_days"]]
-            po_group = po_group.merge(lead_map, on=["store_id", "sku_id"], how="left")
-            today = pd.Timestamp.utcnow().normalize()
-            supplier_delay = 0
-            po_group["requested_eta"] = (today + pd.to_timedelta((po_group["lead_time_days"].fillna(7).astype(float) + supplier_delay).round().astype(int), unit="D")).dt.date.astype(str)
-            po_export = po_group[["supplier_id", "store_id", "sku_id", "qty", "requested_eta"]]
-
-            datestr = pd.Timestamp.utcnow().strftime("%Y%m%d")
-            st.download_button(
-                label="Export draft POs (CSV)",
-                data=po_export.to_csv(index=False),
-                file_name=f"draft_pos_{datestr}.csv",
-                mime="text/csv",
-            )
-
-            summary = po_export.groupby("supplier_id", as_index=False).agg(
-                num_lines=("sku_id", "count"), total_units=("qty", "sum")
-            )
-            if "est_cost" in po_src.columns:
-                cost_sum = po_src.groupby("supplier_id", as_index=False)["est_cost"].sum().rename(columns={"est_cost": "est_cost"})
-                summary = summary.merge(cost_sum, on="supplier_id", how="left")
-            st.dataframe(summary, use_container_width=True)
-        else:
-            st.caption("No lines with ROQ > 0 to export.")
+        # Draft PO export grouped by supplier (handled again in persistent view below)
     except Exception as e:
         st.error(f"Failed to build plan: {e}")
 

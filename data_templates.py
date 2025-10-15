@@ -156,3 +156,94 @@ def build_demo_pack(zip_path: str | None = "demo_pack.zip", seed: int = 42) -> i
     return mem_zip
 
 
+
+# --- Synthetic data generator (alphanumeric SKU IDs) ---
+def generate_synthetic_data(
+    *,
+    num_skus: int = 100,
+    num_stores: int = 10,
+    num_sales_rows: int = 1000,
+    start_date: str = "2025-09-01",
+    end_date: str = "2025-10-01",
+    seed: int = 42,
+) -> Tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame, pd.DataFrame]:
+    rng = np.random.default_rng(seed)
+
+    # SKU master
+    sku_ids = [f"sku_{i:03d}" for i in range(1, num_skus + 1)]
+    categories = rng.choice(["Beverages", "Snacks", "Household", "Bakery", "Produce", "Dairy"], size=num_skus)
+    brands = [f"Brand{chr(65 + (i % 26))}" for i in range(num_skus)]
+    sku_master = pd.DataFrame({
+        "sku_id": sku_ids,
+        "category": categories,
+        "brand": brands,
+        "case_pack": rng.integers(6, 30, size=num_skus).astype(int),
+        "shelf_life_days": rng.integers(90, 730, size=num_skus).astype(int),
+        "moq": rng.integers(0, 24, size=num_skus).astype(int),
+        "perishable_flag": rng.integers(0, 2, size=num_skus).astype(int),
+    })
+
+    # Suppliers: ensure at least +5 extra unique IDs
+    num_suppliers = max(10, num_skus // 10) + 5
+    supplier_ids = [f"sup_{i:02d}" for i in range(1, num_suppliers + 1)]
+    lead_times = pd.DataFrame({
+        "supplier_id": rng.choice(supplier_ids, size=num_skus),
+        "sku_id": sku_ids,
+        "lead_time_days": rng.integers(3, 15, size=num_skus).astype(int),
+        "lead_time_std": np.round(rng.uniform(0.5, 2.5, size=num_skus), 1),
+    })
+
+    # Inventory snapshot for all store, sku pairs (or large subset)
+    stores = [s for s in range(101, 101 + num_stores)]
+    inv_rows = []
+    as_of = pd.Timestamp(end_date).normalize()
+    for store in stores:
+        for sku in sku_ids:
+            inv_rows.append({
+                "as_of_ts": as_of,
+                "store_id": store,
+                "sku_id": sku,
+                "on_hand": int(rng.integers(5, 120)),
+                "in_transit": int(rng.integers(0, 30)),
+            })
+    inventory = pd.DataFrame(inv_rows)
+
+    # Sales: randomly sample store/sku/day combinations
+    days = pd.date_range(start_date, end_date, freq="D")
+    sales_rows = []
+    for _ in range(num_sales_rows):
+        d = rng.choice(days)
+        d_iso = pd.Timestamp(d).date().isoformat()
+        sales_rows.append({
+            "sales_date": d_iso,
+            "store_id": int(rng.choice(stores)),
+            "sku_id": str(rng.choice(sku_ids)),
+            "qty": int(max(0, rng.poisson(6))),
+            "price": float(np.round(rng.uniform(0.99, 29.99), 2)),
+            "promo_flag": int(rng.integers(0, 2)),
+        })
+    sales = pd.DataFrame(sales_rows)
+
+    return sales, inventory, lead_times, sku_master
+
+
+def write_synthetic_to_data_dir(
+    target_dir: Path,
+    *,
+    num_skus: int = 100,
+    num_stores: int = 10,
+    num_sales_rows: int = 1000,
+    seed: int = 42,
+) -> None:
+    sales, inventory, lead_times, sku_master = generate_synthetic_data(
+        num_skus=num_skus,
+        num_stores=num_stores,
+        num_sales_rows=num_sales_rows,
+        seed=seed,
+    )
+    target_dir.mkdir(parents=True, exist_ok=True)
+    sales.to_csv(target_dir / "sales.csv", index=False)
+    inventory.to_csv(target_dir / "inventory.csv", index=False)
+    lead_times.to_csv(target_dir / "lead_times.csv", index=False)
+    sku_master.to_csv(target_dir / "sku_master.csv", index=False)
+

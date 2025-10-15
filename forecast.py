@@ -103,7 +103,14 @@ def forecast_ses(
     forecast = np.full(int(horizon), float(level), dtype=float)
 
     resid = data[1:] - fitted[1:]
-    resid_std = float(np.std(resid, ddof=1)) if resid.size >= 2 else (float(np.std(resid)) if resid.size >= 1 else np.nan)
+    if resid.size >= 2:
+        resid_std = float(np.std(resid, ddof=1))
+    elif resid.size == 1:
+        resid_std = float(np.std(resid))
+    else:
+        resid_std = 0.0  # no residuals -> treat as no variability
+    if not np.isfinite(resid_std):
+        resid_std = 0.0
 
     return forecast, float(level), float(use_alpha), float(resid_std)
 

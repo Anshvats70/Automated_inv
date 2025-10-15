@@ -57,7 +57,10 @@ def coerce_types(df: pd.DataFrame, name: str) -> pd.DataFrame:
         if out["sales_date"].isna().any():
             bad = out[out["sales_date"].isna()].head(5)
             raise ValueError(f"sales.csv: Unparseable sales_date. Examples:\n{bad}")
-        out = _coerce_numeric(out, ["store_id", "sku_id", "qty", "promo_flag"], "int", name)
+        # allow alphanumeric SKU codes; normalize to trimmed strings
+        out["sku_id"] = out["sku_id"].astype(str).str.strip()
+        # numeric fields remain strictly validated
+        out = _coerce_numeric(out, ["store_id", "qty", "promo_flag"], "int", name)
         out = _coerce_numeric(out, ["price"], "float", name)
 
     elif name == "inventory.csv":
@@ -65,14 +68,18 @@ def coerce_types(df: pd.DataFrame, name: str) -> pd.DataFrame:
         if out["as_of_ts"].isna().any():
             bad = out[out["as_of_ts"].isna()].head(5)
             raise ValueError(f"inventory.csv: Unparseable as_of_ts. Examples:\n{bad}")
-        out = _coerce_numeric(out, ["store_id", "sku_id", "on_hand", "in_transit"], "int", name)
+        out["sku_id"] = out["sku_id"].astype(str).str.strip()
+        out = _coerce_numeric(out, ["store_id", "on_hand", "in_transit"], "int", name)
 
     elif name == "lead_times.csv":
-        out = _coerce_numeric(out, ["supplier_id", "sku_id", "lead_time_days"], "int", name)
+        out["supplier_id"] = out["supplier_id"].astype(str).str.strip()
+        out["sku_id"] = out["sku_id"].astype(str).str.strip()
+        out = _coerce_numeric(out, ["lead_time_days"], "int", name)
         out = _coerce_numeric(out, ["lead_time_std"], "float", name)
 
     elif name == "sku_master.csv":
-        out = _coerce_numeric(out, ["sku_id", "case_pack", "shelf_life_days", "moq", "perishable_flag"], "int", name)
+        out["sku_id"] = out["sku_id"].astype(str).str.strip()
+        out = _coerce_numeric(out, ["case_pack", "shelf_life_days", "moq", "perishable_flag"], "int", name)
         # category/brand left as strings
 
     return out

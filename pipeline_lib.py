@@ -265,8 +265,8 @@ def compute_plan(
         if out.empty:
             return out
 
-        # Greedy budget allocator
-        if budget_cap is not None:
+        # Greedy budget allocator (only apply when a positive cap is provided)
+        if budget_cap is not None and float(budget_cap) > 0:
             df = out.copy()
             # priority maps
             risk_prio = {"HIGH": 0, "MED": 1, "SAFE": 2}
@@ -303,7 +303,7 @@ def compute_plan(
         # derive est_cost for completeness (same as po_cost if budget applied)
         if "po_cost" not in out.columns:
             out["po_cost"] = out["ROQ"] * out["unit_price"]
-        if budget_cap is not None and "budget_used" not in out.columns:
+        if budget_cap is not None and float(budget_cap) > 0 and "budget_used" not in out.columns:
             out["budget_used"] = out["po_cost"].sum()
             out["budget_cap"] = float(budget_cap)
             out["clipped_by_budget"] = False
